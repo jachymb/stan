@@ -5,8 +5,10 @@
 #include <stan/services/util/create_rng.hpp>
 #include <stan/callbacks/stream_writer.hpp>
 #include <stan/callbacks/stream_logger.hpp>
+#include <stan/math/rev.hpp>
 #include <stan/model/prob_grad.hpp>
 #include <stdexcept>
+#include <type_traits>
 #include <test/test-models/good/services/test_lp.hpp>
 #include <test/unit/util.hpp>
 #include <test/unit/services/instrumented_callbacks.hpp>
@@ -234,6 +236,8 @@ class mock_throwing_model : public stan::model::prob_grad {
       param_names__.push_back(param_name.str());
     }
   }
+  void write_transformed_data_json(std::ostream* out) const { *out << "{}"; }
+
   template <typename RNG>
   void write_array(RNG& base_rng__, std::vector<double>& params_r__,
                    std::vector<int>& params_i__, std::vector<double>& vars__,
@@ -243,6 +247,13 @@ class mock_throwing_model : public stan::model::prob_grad {
     vars__.resize(0);
     for (size_t i = 0; i < params_r__.size(); ++i)
       vars__.push_back(params_r__[i]);
+  }
+
+  // Needed to compile initialize; these tests do not use partial inits.
+  void unconstrain_array(const std::vector<double>& params_r_constrained,
+                         std::vector<double>& params_r,
+                         std::ostream* msgs = nullptr) const {
+    params_r = params_r_constrained;
   }
 
   mutable int templated_log_prob_calls;
@@ -304,6 +315,34 @@ TEST_F(ServicesUtilInitialize, model_throws__full_init) {
   EXPECT_EQ(303, logger.call_count());
   EXPECT_EQ(300, logger.call_count_warn());
   EXPECT_EQ(100, logger.find_warn("throwing within log_prob"));
+}
+
+namespace test {
+// Mock model whose double log density is finite but whose
+// autodiff (var) evaluation throws std::domain_error
+class mock_gradient_throwing_model : public mock_throwing_model {
+ public:
+  template <bool propto__, bool jacobian__, typename T__>
+  T__ log_prob(std::vector<T__>& params_r__, std::vector<int>& params_i__,
+               std::ostream* pstream__ = 0) const {
+    if (std::is_same<T__, stan::math::var>::value) {
+      throw std::domain_error("throwing within log_prob gradient");
+    }
+    return 0.0;
+  }
+};
+}  // namespace test
+
+TEST_F(ServicesUtilInitialize, model_throws_in_gradient_retries) {
+  test::mock_gradient_throwing_model gradient_throwing_model;
+
+  double init_radius = 2;
+  bool print_timing = false;
+  EXPECT_THROW(stan::services::util::initialize(gradient_throwing_model,
+                                                empty_context, rng, init_radius,
+                                                print_timing, logger, init),
+               std::domain_error);
+  EXPECT_EQ(100, logger.find_warn("throwing within log_prob gradient"));
 }
 
 namespace test {
@@ -380,6 +419,13 @@ class mock_error_model : public stan::model::prob_grad {
     vars__.resize(0);
     for (size_t i = 0; i < params_r__.size(); ++i)
       vars__.push_back(params_r__[i]);
+  }
+
+  // Needed to compile initialize; these tests do not use partial inits.
+  void unconstrain_array(const std::vector<double>& params_r_constrained,
+                         std::vector<double>& params_r,
+                         std::ostream* msgs = nullptr) const {
+    params_r = params_r_constrained;
   }
 
   mutable int templated_log_prob_calls;
@@ -518,6 +564,13 @@ class mock_throwing_model_in_write_array : public stan::model::prob_grad {
       vars__.push_back(params_r__[i]);
   }
 
+  // Needed to compile initialize; these tests do not use partial inits.
+  void unconstrain_array(const std::vector<double>& params_r_constrained,
+                         std::vector<double>& params_r,
+                         std::ostream* msgs = nullptr) const {
+    params_r = params_r_constrained;
+  }
+
   mutable int templated_log_prob_calls;
   mutable int transform_inits_calls;
   mutable int write_array_calls;
@@ -654,6 +707,13 @@ class mock_inf_model : public stan::model::prob_grad {
     vars__.resize(0);
     for (size_t i = 0; i < params_r__.size(); ++i)
       vars__.push_back(params_r__[i]);
+  }
+
+  // Needed to compile initialize; these tests do not use partial inits.
+  void unconstrain_array(const std::vector<double>& params_r_constrained,
+                         std::vector<double>& params_r,
+                         std::ostream* msgs = nullptr) const {
+    params_r = params_r_constrained;
   }
 
   mutable int templated_log_prob_calls;

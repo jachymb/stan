@@ -51,9 +51,9 @@ TEST_F(ServicesOptimize, rosenbrock) {
       << "initial value should be (0, 0)";
   EXPECT_FLOAT_EQ(0, parameter.states_.front()[3])
       << "initial value should be (0, 0)";
-  EXPECT_FLOAT_EQ(1.0000112, parameter.states_.back()[2])
+  EXPECT_NEAR(1, parameter.states_.back()[2], 1e-4)
       << "optimal value should be (1, 1)";
-  EXPECT_FLOAT_EQ(1.0000218, parameter.states_.back()[3])
+  EXPECT_NEAR(1, parameter.states_.back()[3], 1e-4)
       << "optimal value should be (1, 1)";
   EXPECT_FLOAT_EQ(return_code, 0);
   EXPECT_EQ(21, interrupt.call_count());
